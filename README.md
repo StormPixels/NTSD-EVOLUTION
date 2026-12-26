@@ -2,6 +2,7 @@
 
 Fan-made version of NTSD (Naruto: The Setting Dawn), built on [OpenLF2](https://github.com/OpenLF2/OpenLF2).
 
+- **Website:** <https://stormpixels.github.io/NTSD-EVOLUTION>
 - **Android:** download the APK from [Releases](https://github.com/StormPixels/ntsd-evolution/releases).
 - **Web:** play it on the [Play Web](play/) page.
 
