@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#09090d">
+  <title>Play Web — NTSD Evolution</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700;800;900&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/style.css">
+  <!-- icon.svg is the project's icon; dist/build-web.sh puts it and the raster fallbacks beside this page. -->
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="alternate icon" href="favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <style>
+    /* This page uses the device width, so switch off the site's portrait zoom. */
+    .site-header, .site-footer, .play { zoom: 1 !important; }
+    .play { max-width: 860px; margin: auto; padding: 36px 16px 52px; text-align: center; }
+    .play h2 { font: 900 clamp(44px, 9vw, 70px)/.9 var(--font-head); text-transform: uppercase; margin: 0 0 12px; }
+    .play h2 span { color: var(--red); }
+    .play p { color: var(--muted); }
+    .play code { color: var(--gold); }
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 18px; }
+    .controls { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 14px; }
+    .controls input[type=file] { flex: 1 1 100%; min-width: 0; padding: 12px; border: 1px dashed #79606a; border-radius: 8px; color: var(--muted); }
+    .controls input::file-selector-button { font: 700 12px var(--font-body); margin-right: 12px; padding: 9px 14px; border: 0; border-radius: 6px; background: var(--panel2); color: var(--text); cursor: pointer; }
+    .controls .button { border-width: 0; color: #fff; cursor: pointer; text-transform: uppercase; }
+    .controls .button-ghost { border-width: 1px; }
+    .controls .button:disabled { opacity: .45; cursor: default; transform: none; }
+    #status { margin: 14px 0 0; font-size: 13px; }
+    /* !important: SDL 3.4 writes an inline size onto the canvas (even 1px x 1px) when pixel ratio != 1, which would otherwise win. */
+    canvas { display: block; margin: 0 auto; width: 100% !important; max-width: 794px !important; height: auto !important; aspect-ratio: 794 / 550; background: #000; }
+    /* The wrapper goes fullscreen, not the canvas: the canvas just fills it, so SDL sees an ordinary canvas that changes size. */
+    #stage:fullscreen { max-width: none; border: 0; border-radius: 0; background: #000; width: 100vw; height: 100vh; height: 100dvh; display: flex; }
+    #stage:-webkit-full-screen { max-width: none; border: 0; border-radius: 0; background: #000; width: 100vw; height: 100vh; height: 100dvh; display: flex; }
+    #stage:fullscreen canvas { width: 100% !important; max-width: none !important; height: 100% !important; aspect-ratio: auto; }
+    #stage:-webkit-full-screen canvas { width: 100% !important; max-width: none !important; height: 100% !important; aspect-ratio: auto; }
+    /* Phones and tablets: the running game covers the whole screen and the browser does not scroll or zoom on touch. */
+    #stage { position: relative; max-width: 798px; margin: auto; border: 2px solid var(--red); border-radius: 10px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    #expand { display: none; }
+    body.playing-touch .site-header { display: none; }
+    body.playing-touch { overflow: hidden; overscroll-behavior: none; }
+    body.playing-touch #stage { max-width: none; border: 0; border-radius: 0; margin: 0; position: fixed; inset: 0; z-index: 10; background: #000; display: flex; height: 100dvh; }
+    body.playing-touch canvas { width: 100% !important; max-width: none !important; height: 100% !important; aspect-ratio: auto; }
+    body.playing-touch #expand { display: block; position: absolute; top: 4px; left: 50%; transform: translateX(-50%); opacity: .6; padding: .2rem .6rem; }
+    body.playing-touch #stage:fullscreen #expand { display: none; }
+  </style>
+</head>
+<body>
+<header class="site-header">
+  <a class="brand" href="../index.html#home" aria-label="NTSD Evolution home">
+    <span class="brand-mark">NTSD</span><span class="brand-sub">EVOLUTION</span>
+  </a>
+  <button class="menu-toggle" aria-label="Open navigation" aria-expanded="false" aria-controls="primary-nav"><span></span><span></span><span></span></button>
+  <nav id="primary-nav" class="nav">
+    <a href="../index.html#home">Home</a><a href="../index.html#preview">Preview</a><a class="active" href="./">Play Web</a><a href="../moves.html">Move List</a><a href="../index.html#about">About</a><a href="../index.html#features">Features</a><a href="../index.html#updates">Updates</a><a href="../index.html#community">Community</a><a class="nav-download" href="../index.html#download">Get the APK <span>&#8599;</span></a>
+  </nav>
+</header>
+<main class="play">
+  <h2>Play <span>Web</span></h2>
+  <p>Select <code>ntsd.pak</code> to start. Your browser saves it for future visits; it is not uploaded to a server.</p>
+  <div class="panel">
+    <div class="controls">
+      <input id="installer" type="file" accept=".pak" aria-label="ntsd.pak game data">
+      <button id="start" class="button button-primary" disabled>Start game</button>
+      <button id="fullscreen" class="button button-ghost" disabled>Fullscreen</button>
+    </div>
+    <p id="status" role="status">Loading WebAssembly…</p>
+  </div>
+  <div id="stage"><canvas id="canvas" width="794" height="550" tabindex="0" aria-label="OpenLF2 game canvas"></canvas><button id="expand" type="button">Fullscreen</button></div>
+</main>
+<footer class="site-footer">
+  <a class="brand footer-brand" href="../index.html#home"><span class="brand-mark">NTSD</span><span class="brand-sub">EVOLUTION</span></a>
+  <p>NTSD Evolution &#169; 2026 StormPixels.<br><span>Fan-made project. Not affiliated with or endorsed by the owners of Naruto, NTSD or Little Fighter 2. Assets from other works belong to their creators.</span></p>
+  <div class="footer-links"><a href="https://github.com/StormPixels/ntsd-evolution">GitHub</a><a href="https://github.com/OpenLF2/OpenLF2">OpenLF2</a><a href="../index.html#home">Back to top &#8593;</a></div>
+  <div class="license">Based on <a href="https://github.com/OpenLF2/OpenLF2">OpenLF2</a> &#183; MIT License &#183; <a href="../play/licenses/CONTENTS.txt">Third-party licenses</a></div>
+</footer>
+<script>
+  // Mobile menu only: the site's main.js would move the highlight from "Play Web" to "Home" here.
+  const toggle = document.querySelector('.menu-toggle'), nav = document.querySelector('.nav');
+  toggle.addEventListener('click', () => toggle.setAttribute('aria-expanded', String(nav.classList.toggle('open'))));
+</script>
+<script src="installer-store.js"></script>
+<script>
+  const installer = document.getElementById('installer');
+  const start = document.getElementById('start');
+  const status = document.getElementById('status');
+  let ready = false;
+  let started = false;
+  let selectionChanged = false;
+  const message = value => console.log(value);
+  const canvas = document.getElementById('canvas');
+  const fullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement;
+  const fullscreen = document.getElementById('fullscreen');
+  function update() {
+    start.disabled = !ready || !installer.files.length || started;
+    fullscreen.disabled = !document.fullscreenEnabled;
+  }
+  fullscreen.addEventListener('click', () => {
+    if (fullscreenElement()) {
+      (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    } else {
+      const stage = document.getElementById('stage');
+      (stage.requestFullscreen || stage.webkitRequestFullscreen).call(stage);
+    }
+  });
+  const touchDevice = window.matchMedia('(pointer: coarse)').matches;
+  async function goLandscape() {
+    const stage = document.getElementById('stage');
+    const request = stage.requestFullscreen || stage.webkitRequestFullscreen;
+    if (!request || fullscreenElement()) return;
+    try {
+      await request.call(stage);
+      await screen.orientation.lock('landscape');
+    } catch (error) { message('Fullscreen or landscape lock unavailable: ' + error); }
+  }
+  window.addEventListener('error', event => message('Error: ' + event.message));
+  window.addEventListener('unhandledrejection', event => message('Error: ' + (event.reason?.stack || event.reason)));
+  document.getElementById('expand').addEventListener('click', goLandscape);
+  installer.addEventListener('change', () => { selectionChanged = true; update(); });
+  const cachedInstaller = installerStore.load().catch(error => {
+    message('Browser game data storage unavailable: ' + error);
+    return null;
+  });
+  // Phones send 'resize' before a rotation or fullscreen change has settled, so SDL and Emscripten read a stale window
+  // size and keep it. Replay the event a few times afterwards (synthetic ones are ignored here, so this cannot loop).
+  let replays = [];
+  function replayResize(event) {
+    if (event && event.isTrusted === false) return;
+    replays.forEach(clearTimeout);
+    replays = [60, 250, 600, 1200].map(delay => setTimeout(() => window.dispatchEvent(new Event('resize')), delay));
+  }
+  window.addEventListener('resize', replayResize);
+  window.addEventListener('orientationchange', replayResize);
+  // SDL 3.2.x treats any document fullscreen change as its own window going fullscreen, and in that state its resize
+  // handler does nothing (the canvas would never follow a rotation). Keep SDL out of it: it only ever sees an ordinary,
+  // resizable canvas whose CSS box (the fullscreen stage) changes size.
+  for (const name of ['fullscreenchange', 'webkitfullscreenchange']) {
+    document.addEventListener(name, event => { event.stopImmediatePropagation(); document.dispatchEvent(new Event('stagefullscreenchange')); replayResize(event); }, true);
+  }
+  if (screen.orientation) screen.orientation.addEventListener('change', replayResize);
+  var Module = {
+    canvas: canvas,
+    print: message,
+    printErr: message,
+    onAbort: reason => { document.body.classList.remove('playing-touch'); status.textContent = 'Game stopped: ' + reason; },
+    onRuntimeInitialized: () => {
+      ready = true;
+      status.textContent = 'Checking for game data…';
+      update();
+      cachedInstaller.then(async saved => {
+        // A ntsd.pak hosted next to this page wins over the copy saved in the browser.
+        const hosted = await fetch('ntsd.pak', {cache: 'no-cache'})
+          .then(response => response.ok ? response.blob() : null).catch(() => null);
+        const file = hosted || saved;
+        if (started || selectionChanged) {
+          if (!started) status.textContent = 'Ready. Start the game with your selected ntsd.pak.';
+        } else if (file) {
+          launch(file, false);
+        } else {
+          status.textContent = 'Ready. Select ntsd.pak, then start the game.';
+        }
+      });
+    }
+  };
+  async function launch(file, saveSelection) {
+    if (!ready || started) return;
+    started = true;
+    update();
+    try {
+      status.textContent = 'Loading game data…';
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let saved = true;
+      if (saveSelection) {
+        try {
+          await installerStore.save(file);
+        } catch (error) {
+          saved = false;
+          message('Could not save ntsd.pak in browser storage: ' + error);
+        }
+      }
+      Module.FS.mkdir('/data');
+      Module.FS.writeFile('/data/ntsd.pak', bytes);
+      status.textContent = saved ? 'Running NTSD Evolution' :
+        'Running NTSD Evolution. Browser storage is unavailable; select ntsd.pak again next visit.';
+      Module.callMain(['--config-dir', '/data', '--installer', '/data/ntsd.pak']);
+      if (touchDevice) { document.body.classList.add('playing-touch'); replayResize(); }
+      Module.canvas.focus({preventScroll: true});
+    } catch (error) {
+      if (!saveSelection) {
+        try { await installerStore.remove(); }
+        catch (storageError) { message('Could not remove saved ntsd.pak: ' + storageError); }
+      }
+      status.textContent = 'Could not start: ' + error.message;
+      message(String(error));
+      started = false;
+      update();
+    }
+  }
+  start.addEventListener('click', () => (touchDevice && goLandscape(), launch(installer.files[0], true)));
+</script>
+<script>
+// The game yields to the browser with short timers (Asyncify's emscripten_sleep). Resume them on the next animation
+// frame, which proved the smoothest on phones. A hidden page gets no frames, so the game pauses until it is shown.
+{
+  const realSet = window.setTimeout.bind(window), realClear = window.clearTimeout.bind(window);
+  const pending = new Map();
+  let lastId = 0;
+  window.setTimeout = (callback, delay, ...args) => {
+    if (typeof callback !== 'function' || delay > 100) return realSet(callback, delay, ...args);
+    const id = --lastId;   // negative: never collides with a real timer id
+    pending.set(id, requestAnimationFrame(() => { pending.delete(id); callback(...args); }));
+    return id;
+  };
+  window.clearTimeout = id => {
+    if (!pending.has(id)) return realClear(id);
+    cancelAnimationFrame(pending.get(id));
+    pending.delete(id);
+  };
+}
+</script>
+<script>
+// Sound is on. Adding ?suara=0 to the address runs silently, which is slightly lighter on slow phones: without
+// AudioContext the game finds no audio device and skips loading music and sound effects.
+if (new URLSearchParams(location.search).get('suara') === '0') window.AudioContext = window.webkitAudioContext = undefined;
+</script>
+<script>
+// Sound is produced on the game's thread and crackles when a load holds that thread. A small gate on the browser's
+// audio thread goes silent while the game stops sending its per-frame heartbeat, and fades back in after it.
+if (window.AudioContext && window.AudioWorkletNode && window.ScriptProcessorNode) {
+  const gateSource = `
+    registerProcessor('stall-gate', class extends AudioWorkletProcessor {
+      constructor() {
+        super();
+        this.gain = 1;
+        this.beat = currentTime;
+        this.port.onmessage = () => { this.beat = currentTime; };
+      }
+      process(inputs, outputs) {
+        const target = currentTime - this.beat > 0.1 ? 0 : 1;
+        const input = inputs[0], output = outputs[0], step = 1 / (0.005 * sampleRate);
+        let gain = this.gain;
+        for (let i = 0; i < output[0].length; i++) {
+          gain += Math.max(-step, Math.min(step, target - gain));
+          for (let channel = 0; channel < output.length; channel++) {
+            output[channel][i] = (input[channel] ? input[channel][i] : 0) * gain;
+          }
+        }
+        this.gain = gain;
+        return true;
+      }
+    });`;
+  const prototype = (window.BaseAudioContext || window.AudioContext).prototype;
+  const create = prototype.createScriptProcessor;
+  prototype.createScriptProcessor = function (...args) {
+    const node = create.apply(this, args), context = this, connect = node.connect.bind(node);
+    node.connect = (destination, ...rest) => {
+      const result = connect(destination, ...rest);   // direct first, so sound works if the gate cannot load
+      if (destination === context.destination && context.audioWorklet) {
+        const url = URL.createObjectURL(new Blob([gateSource], {type: 'text/javascript'}));
+        context.audioWorklet.addModule(url).then(() => {
+          const gate = new AudioWorkletNode(context, 'stall-gate', {outputChannelCount: [2]});
+          gate.connect(context.destination);
+          node.disconnect();
+          connect(gate);
+          const beat = () => { gate.port.postMessage(0); requestAnimationFrame(beat); };
+          beat();
+        }).catch(error => console.warn('Sound gate unavailable', error))
+          .finally(() => URL.revokeObjectURL(url));
+      }
+      return result;
+    };
+    return node;
+  };
+}
+</script>
+<script src="openlf2.js"></script>
+</body>
+</html>
